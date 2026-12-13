@@ -37,7 +37,7 @@ function walk(parent,noStyle){
     walk(n,noStyle);
     let ok=ALLOWED.has(tag);
     if(tag==="A"&&!/^(https?:\/\/|mailto:)/i.test((n.getAttribute("href")||"").trim()))ok=false;
-    if(tag==="IMG"&&!/^(https?:\/\/|fs:[A-Za-z0-9_-]{6,60}$)/i.test((n.getAttribute("src")||"").trim())){n.remove();return}
+    if(tag==="IMG"&&!/^(https?:\/\/|fs:[A-Za-z0-9_-]{6,60}$|data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+\/=]+$)/i.test((n.getAttribute("src")||"").trim())){n.remove();return}
     if(!ok){unwrap(n);return}
     const rel=n.getAttribute("rel")||"",href=(n.getAttribute("href")||"").trim(),src=(n.getAttribute("src")||"").trim(),alt=n.getAttribute("alt")||"",cls=n.getAttribute("class")||"";
     const style=cleanStyle(n,noStyle);

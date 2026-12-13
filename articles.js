@@ -19,6 +19,6 @@ function render(){
 }
 try{
   onSnapshot(doc(db,"siteContent","main"),s=>applyChrome(s.exists()?s.data():{}),e=>console.error(e));
-  onSnapshot(collection(db,"articleCategories"),s=>{cats=s.docs.map(x=>({id:x.id,...x.data()}));render()},e=>console.error(e));
+  onSnapshot(collection(db,"categories"),s=>{cats=s.docs.map(x=>({id:x.id,...x.data()})).filter(x=>x.kind==="story");render()},e=>console.error(e));
   onSnapshot(collection(db,"articles"),s=>{articles=s.docs.map(x=>({id:x.id,...x.data()}));render()},e=>console.error(e));
 }catch(e){console.error(e)}

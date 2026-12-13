@@ -116,8 +116,7 @@ try{
     set("homeMoreTitle",siteSettings.homeMoreTitle);
     renderArticles();
   },e=>console.error("siteContent:",e));
-  onSnapshot(collection(db,"categories"),s=>{categories=s.docs.map(x=>({id:x.id,...x.data()}));renderCategories()},e=>console.error("categories:",e));
+  onSnapshot(collection(db,"categories"),s=>{const all=s.docs.map(x=>({id:x.id,...x.data()}));categories=all.filter(x=>x.kind!=="story");storyCats=all.filter(x=>x.kind==="story");renderCategories();renderStoryCats()},e=>console.error("categories:",e));
   onSnapshot(collection(db,"products"),s=>{products=s.docs.map(x=>({id:x.id,...x.data()}));renderHomeProducts()},e=>{console.error("products:",e);products=[];renderHomeProducts()});
-  onSnapshot(collection(db,"articleCategories"),s=>{storyCats=s.docs.map(x=>({id:x.id,...x.data()}));renderStoryCats()},e=>console.error("articleCategories:",e));
   onSnapshot(collection(db,"articles"),s=>{articles=s.docs.map(x=>({id:x.id,...x.data()}));renderArticles();renderStoryCats()},e=>{console.error("articles:",e);articles=[];renderArticles()});
 }catch(e){console.error(e)}

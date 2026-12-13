@@ -42,7 +42,7 @@ function openProduct(id){
 
 try{
   onSnapshot(doc(db,"siteContent","main"),s=>applyChrome(s.exists()?s.data():{}),e=>console.error("siteContent:",e));
-  onSnapshot(collection(db,"categories"),s=>{categories=s.docs.map(x=>({id:x.id,...x.data()}));renderFilterBar()},e=>console.error("categories:",e));
+  onSnapshot(collection(db,"categories"),s=>{categories=s.docs.map(x=>({id:x.id,...x.data()})).filter(x=>x.kind!=="story");renderFilterBar()},e=>console.error("categories:",e));
   onSnapshot(collection(db,"products"),s=>{
     products=s.docs.map(x=>({id:x.id,...x.data()}));
     renderGrid();

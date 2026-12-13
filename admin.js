@@ -38,10 +38,8 @@ onAuthStateChanged(auth,async u=>{
 
 function start(){
   onSnapshot(doc(db,"siteContent","main"),s=>{content=s.data()||{};fillAll()});
-  onSnapshot(collection(db,"categories"),s=>{categories=s.docs.map(x=>({id:x.id,...x.data()}));$("categoryCount").textContent=categories.length;renderCategories()});
+  onSnapshot(collection(db,"categories"),s=>{const all=s.docs.map(x=>({id:x.id,...x.data()}));categories=all.filter(x=>x.kind!=="story");storyCats=all.filter(x=>x.kind==="story");$("categoryCount").textContent=categories.length;renderCategories();renderStoryCats()});
   onSnapshot(collection(db,"products"),s=>{products=s.docs.map(x=>({id:x.id,...x.data()}));$("productCount").textContent=products.length;renderProducts()});
-  onSnapshot(collection(db,"articleCategories"),s=>{storyCats=s.docs.map(x=>({id:x.id,...x.data()}));renderStoryCats()});
-
   onSnapshot(collection(db,"articles"),s=>{articles=s.docs.map(x=>({id:x.id,...x.data()}));$("articleCount").textContent=articles.length;renderArticles()});
   loadGallery();
 }
@@ -121,33 +119,31 @@ async function setPreview(imgEl,v){
   const u=await resolveImg(v);
   if(u){imgEl.src=u;imgEl.hidden=false}else{imgEl.removeAttribute("src");imgEl.hidden=true}
 }
-function shrinkImage(file){
+function shrinkImage(file,budget=130000){
   return new Promise((resolve,reject)=>{
     const url=URL.createObjectURL(file),im=new Image();
     im.onerror=()=>reject(new Error("This file is not a picture the browser can open."));
     im.onload=()=>{
       const keepPng=/png/i.test(file.type);
-      for(const max of [1400,1100,900,720,560,440]){
+      for(const max of [1200,1000,860,720,600,480,380]){
         const r=Math.min(1,max/Math.max(im.width,im.height)),w=Math.max(1,Math.round(im.width*r)),h=Math.max(1,Math.round(im.height*r));
         const c=document.createElement("canvas");c.width=w;c.height=h;
         const g=c.getContext("2d");
         if(!keepPng){g.fillStyle="#fff";g.fillRect(0,0,w,h)}
         g.drawImage(im,0,0,w,h);
-        const out=keepPng?c.toDataURL("image/png"):c.toDataURL("image/jpeg",max>=900?.84:.78);
-        if(out.length<780000){URL.revokeObjectURL(url);return resolve(out)}
-        if(keepPng&&max<=720){const j=document.createElement("canvas");j.width=w;j.height=h;const jg=j.getContext("2d");jg.fillStyle="#fff";jg.fillRect(0,0,w,h);jg.drawImage(im,0,0,w,h);const o2=j.toDataURL("image/jpeg",.8);if(o2.length<780000){URL.revokeObjectURL(url);return resolve(o2)}}
+        const out=keepPng?c.toDataURL("image/png"):c.toDataURL("image/jpeg",.8);
+        if(out.length<budget){URL.revokeObjectURL(url);return resolve(out)}
+        if(keepPng&&max<=720){const j=document.createElement("canvas");j.width=w;j.height=h;const jg=j.getContext("2d");jg.fillStyle="#fff";jg.fillRect(0,0,w,h);jg.drawImage(im,0,0,w,h);const o2=j.toDataURL("image/jpeg",.8);if(o2.length<budget){URL.revokeObjectURL(url);return resolve(o2)}}
       }
       reject(new Error("This picture is too large. Please choose a smaller one."));
     };
     im.src=url;
   });
 }
-// Returns "fs:ID". `folder` is only used as a label in the gallery.
+// Pictures are shrunk in the browser and saved directly inside the item (product, article, banner...) - no extra Firebase setup needed.
 async function uploadTo(folder,file){
-  const data=await shrinkImage(file);
-  const r=await addDoc(collection(db,"images"),{data,name:file.name,folder,at:Date.now()});
-  imgMem.set(r.id,Promise.resolve(data));
-  return "fs:"+r.id;
+  const budget=/about|banner/.test(folder)?240000:/images\/articles/.test(folder)?170000:130000;
+  return await shrinkImage(file,budget);
 }
 // Wires a file picker + hidden/text value + preview + remove button. Ids: fileId, valueId, previewId, removeId
 function bindImageUpload(fileId,valueId,previewId,removeId,folder){
@@ -471,31 +467,7 @@ function renderArticles(){
 window.editArticle=id=>{const a=articles.find(x=>x.id===id);$('articleEditor').hidden=false;$('articleEditor').innerHTML=articleForm(a);bindArticle(id)};
 window.removeArticle=async id=>{if(confirm("Delete this article?"))await deleteDoc(doc(db,"articles",id))};
 
-$('uploadImage').onclick=async()=>{
-  const f=$('imageFile').files[0];
-  if(!f)return alert("Choose an image first.");
-  try{
-    $('uploadMsg').textContent="Uploading…";
-    const url=await uploadTo("images",f);
-    $('uploadMsg').innerHTML=`Uploaded successfully. URL: <input readonly value="${esc(url)}">`;
-    $('imageFile').value="";
-    loadGallery();
-  }catch(e){$('uploadMsg').textContent=e.message}
-};
-
-async function loadGallery(){
-  try{
-    const snap=await getDocs(collection(db,"images"));
-    const items=snap.docs.map(d=>({id:d.id,name:d.data().name||"image",at:d.data().at||0})).sort((x,y)=>y.at-x.at);
-    $('imageCount').textContent=items.length;
-    $('imageGallery').innerHTML=items.map(x=>`<div class="gallery-item"><img data-fs="${esc(x.id)}" alt=""><small>${esc(x.name)}</small><button class="danger" onclick="removeImage('${esc(x.id)}')">Delete</button></div>`).join("");
-  }catch(e){$('imageCount').textContent="0"}
-}
-window.removeImage=async id=>{
-  if(!confirm("Delete this uploaded image? Pages that use it will lose the picture."))return;
-  try{await deleteDoc(doc(db,"images",id));imgMem.delete(id);loadGallery()}
-  catch(e){alert(e.message)}
-};
+function loadGallery(){}
 
 $('passwordForm').onsubmit=async e=>{
   e.preventDefault();
@@ -528,20 +500,20 @@ function bindStoryCat(id){
     try{
       if(id){
         const old=storyCats.find(x=>x.id===id);
-        await updateDoc(doc(db,"articleCategories",id),d);
+        await updateDoc(doc(db,"categories",id),d);
         if(old&&old.name!==d.name){ // keep existing articles attached to the renamed category
           for(const ar of articles.filter(x=>x.category===old.name))await updateDoc(doc(db,"articles",ar.id),{category:d.name});
         }
-      }else await addDoc(collection(db,"articleCategories"),d);
+      }else await addDoc(collection(db,"categories"),{...d,kind:"story"});
       $("storyCatEditor").hidden=true;
-    }catch(err){alert(err.code==="permission-denied"?"Permission denied. Publish the new firestore.rules from the zip, then try again.":err.message)}
+    }catch(err){alert(err.code==="permission-denied"?"Permission denied. Please log in again.":err.message)}
   };
 }
 function renderStoryCats(){
   $("storyCatList").innerHTML=[...storyCats].sort((x,y)=>(x.order??999)-(y.order??999)).map(c=>`<div class="list-item"><div class="thumb">${esc(c.icon||"✦")}</div><div class="info"><h3>${esc(c.name)}</h3><p>${esc(c.description||"")} · ${articles.filter(x=>x.category===c.name).length} articles${c.active===false?" · Hidden":""}</p></div><button onclick="editStoryCat('${c.id}')">Edit</button><button class="danger" onclick="removeStoryCat('${c.id}')">Delete</button></div>`).join("")||'<p class="hint">No story categories yet. Add one, or use Starter Content.</p>';
 }
 window.editStoryCat=id=>{const c=storyCats.find(x=>x.id===id);$("storyCatEditor").hidden=false;$("storyCatEditor").innerHTML=storyCatForm(c);bindStoryCat(id)};
-window.removeStoryCat=async id=>{if(confirm("Delete this story category? Articles in it stay, but you should move them to another category."))await deleteDoc(doc(db,"articleCategories",id))};
+window.removeStoryCat=async id=>{if(confirm("Delete this story category? Articles in it stay, but you should move them to another category."))await deleteDoc(doc(db,"categories",id))};
 
 // ---------- Starter content import ----------
 $("runImport").onclick=async()=>{
@@ -553,7 +525,7 @@ $("runImport").onclick=async()=>{
     const S=await r.json();
     const ops=[];
     if($("impCats").checked){
-      (S.storyCategories||[]).forEach(c=>{const {id,...d}=c;ops.push(["articleCategories",id,d,false])});
+      (S.storyCategories||[]).forEach(c=>{const {id,...d}=c;ops.push(["categories",id,{...d,kind:"story"},false])});
       (S.productCategories||[]).forEach(c=>{const {id,...d}=c;ops.push(["categories",id,d,false])});
     }
     if($("impArticles").checked)(S.articles||[]).forEach(c=>{const {id,...d}=c;ops.push(["articles",id,d,false])});
@@ -567,7 +539,7 @@ $("runImport").onclick=async()=>{
     }
     msg.textContent=`Done. ${ops.length} items imported. Open the Articles, Story Categories and Product Categories tabs to see them.`;
   }catch(e){
-    msg.textContent="Import failed: "+(e.code==="permission-denied"?"permission denied. Publish the new firestore.rules from the zip first.":(e.message||e));
+    msg.textContent="Import failed: "+(e.code==="permission-denied"?"permission denied. Please log in again.":(e.message||e));
   }
 };
 

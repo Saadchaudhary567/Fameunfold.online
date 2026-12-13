@@ -3,9 +3,9 @@
 <div id="adminView" class="admin" hidden>
 <aside><h2>Fame<span>unfold</span></h2><button data-tab="dashboard">Dashboard</button><button data-tab="home">Home</button><button data-tab="homeproducts">Homepage Products</button><button data-tab="storycats">Story Categories</button>
 <button data-tab="categories">Product Categories</button><button data-tab="products">All Products</button><button data-tab="articles">Articles / Stories</button><button data-tab="about">About & Contact</button><button data-tab="footer">Footer & Legal</button><button data-tab="appearance">Theme & Sizes</button><button data-tab="starter">Starter Content</button>
-<button data-tab="images">Images</button><button data-tab="account">Account</button><button id="logout">Log Out</button><a href="index.html" target="_blank">View Live Website ↗</a><a href="products.html" target="_blank">View Products Page ↗</a></aside>
+<button data-tab="account">Account</button><button id="logout">Log Out</button><a href="index.html" target="_blank">View Live Website ↗</a><a href="products.html" target="_blank">View Products Page ↗</a></aside>
 <main>
-<section id="tab-dashboard" class="tab active"><h1>Dashboard</h1><p>Changes are saved to the existing Firebase project and appear on the public site.</p><div class="stat-grid"><div><b id="productCount">0</b><span>Products</span></div><div><b id="categoryCount">0</b><span>Categories</span></div><div><b id="articleCount">0</b><span>Articles</span></div><div><b id="imageCount">0</b><span>Uploaded Images</span></div></div></section>
+<section id="tab-dashboard" class="tab active"><h1>Dashboard</h1><p>Changes are saved to the existing Firebase project and appear on the public site.</p><div class="stat-grid"><div><b id="productCount">0</b><span>Products</span></div><div><b id="categoryCount">0</b><span>Categories</span></div><div><b id="articleCount">0</b><span>Articles</span></div></div></section>
 
 <section id="tab-home" class="tab"><h1>Home</h1>
 <form id="homeForm" class="panel"><label>Top Information Bar Text<input id="topBarInput"></label><label>Hero Title<textarea id="heroTitleInput"></textarea></label><label>Hero Subtitle<textarea id="heroSubtitleInput"></textarea></label><p class="hint">The old large product-image hero banner has been removed; the hero now stays clean and text-focused.</p><button>Save Home</button></form>
@@ -111,8 +111,6 @@
 <p id="cleanMsg"></p>
 </div>
 </section>
-
-<section id="tab-images" class="tab"><h1>Images</h1><p class="hint">Product, article, banner and about images are uploaded straight from your computer inside their own forms (you can also paste a link). This tab shows every image you uploaded and lets you delete the ones you no longer use.</p><div class="panel"><input id="imageFile" type="file" accept="image/*"><button id="uploadImage">Upload Image</button><p id="uploadMsg"></p></div><div id="imageGallery" class="gallery"></div></section>
 
 <section id="tab-account" class="tab"><h1>Account</h1><form id="passwordForm" class="panel"><label>Current Password<input id="currentPassword" type="password" required></label><label>New Password<input id="newPassword" type="password" required minlength="6"></label><label>Confirm New Password<input id="confirmPassword" type="password" required minlength="6"></label><button>Update Password</button></form><p id="passwordMsg"></p></section>
 </main>
