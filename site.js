@@ -1,6 +1,6 @@
-import {db,doc,onSnapshot,collection,$,esc,applyChrome,initChromeInteractions,productImage,productBadges,imageAreaStyle} from "./common.js";
+import {db,doc,onSnapshot,collection,$,esc,applyChrome,initChromeInteractions,productImage,productBadges,imageAreaStyle,imgTag,placeholderArt} from "./common.js";
 
-let products=[],articles=[],categories=[];
+let products=[],articles=[],categories=[],storyCats=[];
 
 initChromeInteractions();
 renderSkeletons();
@@ -42,7 +42,7 @@ function renderHomeProducts(){
 }
 
 function guideCardHtml(a){
-  return `<article class="guide-card"><a class="guide-image" href="article.html?id=${encodeURIComponent(a.id)}">${a.image?`<img src="${esc(a.image)}" alt="${esc(a.title)}" loading="lazy">`:`<span>✦</span>`}</a><div class="guide-body"><p class="eyebrow">${esc(a.category||"BUYING GUIDE")}</p><h3>${esc(a.title)}</h3><p>${esc(a.excerpt||"")}</p><a class="read-button" href="article.html?id=${encodeURIComponent(a.id)}">Read Article →</a></div></article>`;
+  return `<article class="guide-card"><a class="guide-image" href="article.html?id=${encodeURIComponent(a.id)}">${a.image?imgTag(a.image,a.title,'loading="lazy"'):placeholderArt(a.title,a.category)}</a><div class="guide-body"><p class="eyebrow"><a class="article-cat-link" href="articles.html?cat=${encodeURIComponent(a.category||"")}">${esc(a.category||"Story")}</a></p><h3>${esc(a.title)}</h3><p>${esc(a.excerpt||"")}</p><a class="read-button" href="article.html?id=${encodeURIComponent(a.id)}">Read story →</a></div></article>`;
 }
 // First N articles go above the Home Decor section (N is set in Admin > Home > Homepage Layout, default 4); the rest go below it.
 function renderArticles(){
@@ -53,6 +53,16 @@ function renderArticles(){
   $("emptyArticles").hidden=visible.length>0;
   $("moreGuidesGrid").innerHTML=rest.map(guideCardHtml).join("");
   $("moreGuides").hidden=rest.length===0;
+}
+
+function renderStoryCats(){
+  const cats=storyCats.filter(c=>c.active!==false).sort((a,b)=>(a.order??999)-(b.order??999));
+  $("storyCats").hidden=cats.length===0;
+  const pub=articles.filter(a=>a.active!==false&&a.published!==false);
+  $("storyCatsGrid").innerHTML=cats.map(c=>{
+    const n=pub.filter(a=>a.category===c.name).length;
+    return `<a class="story-cat" href="articles.html?cat=${encodeURIComponent(c.name)}"><span class="sc-icon">${esc(c.icon||"✦")}</span><strong>${esc(c.name)}</strong><small>${esc(c.description||"")}</small><span class="sc-count">${n} ${n===1?"story":"stories"}</span></a>`;
+  }).join("");
 }
 
 // Shows lightweight pulsing placeholder cards the instant the page loads,
@@ -108,5 +118,6 @@ try{
   },e=>console.error("siteContent:",e));
   onSnapshot(collection(db,"categories"),s=>{categories=s.docs.map(x=>({id:x.id,...x.data()}));renderCategories()},e=>console.error("categories:",e));
   onSnapshot(collection(db,"products"),s=>{products=s.docs.map(x=>({id:x.id,...x.data()}));renderHomeProducts()},e=>{console.error("products:",e);products=[];renderHomeProducts()});
-  onSnapshot(collection(db,"articles"),s=>{articles=s.docs.map(x=>({id:x.id,...x.data()}));renderArticles()},e=>{console.error("articles:",e);articles=[];renderArticles()});
+  onSnapshot(collection(db,"articleCategories"),s=>{storyCats=s.docs.map(x=>({id:x.id,...x.data()}));renderStoryCats()},e=>console.error("articleCategories:",e));
+  onSnapshot(collection(db,"articles"),s=>{articles=s.docs.map(x=>({id:x.id,...x.data()}));renderArticles();renderStoryCats()},e=>{console.error("articles:",e);articles=[];renderArticles()});
 }catch(e){console.error(e)}

@@ -1,12 +1,11 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
 import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut,EmailAuthProvider,reauthenticateWithCredential,updatePassword} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,collection,onSnapshot,addDoc,deleteDoc} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-import {getStorage,ref,uploadBytes,getDownloadURL,listAll,deleteObject} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-storage.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,collection,onSnapshot,addDoc,deleteDoc,getDocs,writeBatch} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import {firebaseConfig} from "./firebase-config.js";
 import {createEditor,plainToHtml} from "./richtext.js";
 
-const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),storage=getStorage(app);
-let content={},products=[],articles=[],categories=[],started=false;
+const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
+let content={},products=[],articles=[],categories=[],storyCats=[],started=false;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#039;"}[m]));
 
@@ -15,6 +14,7 @@ const HOME_LIMIT=12; // max products per homepage section
 // Which homepage section a product belongs to: "top", "decor" or "" (none). Older products that only had showOnHome=true count as "top".
 const curSection=p=>p.homeSection||(p.showOnHome===true?"top":"");
 let articleEditor=null;
+let selectedTheme='sage';
 
 function showTab(n){document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));$("tab-"+n).classList.add("active")}
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
@@ -40,6 +40,8 @@ function start(){
   onSnapshot(doc(db,"siteContent","main"),s=>{content=s.data()||{};fillAll()});
   onSnapshot(collection(db,"categories"),s=>{categories=s.docs.map(x=>({id:x.id,...x.data()}));$("categoryCount").textContent=categories.length;renderCategories()});
   onSnapshot(collection(db,"products"),s=>{products=s.docs.map(x=>({id:x.id,...x.data()}));$("productCount").textContent=products.length;renderProducts()});
+  onSnapshot(collection(db,"articleCategories"),s=>{storyCats=s.docs.map(x=>({id:x.id,...x.data()}));renderStoryCats()});
+
   onSnapshot(collection(db,"articles"),s=>{articles=s.docs.map(x=>({id:x.id,...x.data()}));$("articleCount").textContent=articles.length;renderArticles()});
   loadGallery();
 }
@@ -64,7 +66,7 @@ function fillAll(){
   $('aboutTitleInput').value=c.aboutTitle||"";
   $('aboutTextInput').value=c.aboutText||"";
   $('aboutImageInput').value=c.aboutImage||"";
-  if(c.aboutImage){$('aboutImagePreview').src=c.aboutImage;$('aboutImagePreview').hidden=false;$('aboutImageRemove').hidden=false}
+  $('aboutImageInput').dispatchEvent(new Event('input'));
   $('aboutImageSize').value=c.aboutImageSize||"100%";
   $('aboutImageFit').value=c.aboutImageFit||"cover";
   $('contactEmailInput').value=c.contactEmail||"";
@@ -79,6 +81,19 @@ function fillAll(){
   $('disclaimerInput').value=l.disclaimer||"";
   $('cookieInput').value=l.cookies||"";
   $('fontSelect').value=c.font||"inter";
+  $('headingFont').value=c.headingFont||"";
+  $('heroEyebrowInput').value=c.heroEyebrow??"Celebrity homes · net worth · success stories";
+  $('heroButtonText').value=c.heroButtonText??"Read the latest stories";
+  $('heroButtonLink').value=c.heroButtonLink||"#guides";
+  $('heroButton2Text').value=c.heroButton2Text||"";
+  $('heroButton2Link').value=c.heroButton2Link||"";
+  $('heroAlign').value=c.heroAlign||"left";
+  $('heroSize').value=c.heroSize||"large";
+  $('heroOverlay').value=c.heroOverlay??50;
+  $('heroBgImage').value=c.heroBgImage||"";
+  $('heroBgImage').dispatchEvent(new Event('input'));
+  selectedTheme=c.theme||"sage";
+  document.querySelectorAll("[data-theme-choice]").forEach(x=>x.classList.toggle("selected",x.dataset.themeChoice===selectedTheme));
   $('productImageSize').value=c.productImageSize||"medium";
   $('productCardSize').value=c.productCardSize||"medium";
   $('productImageFit').value=c.productImageFit||"contain";
@@ -89,16 +104,83 @@ async function saveMain(p,msg="Saved."){
   catch(e){alert(e.message)}
 }
 
+// ---- Images: chosen from the computer, shrunk in the browser, stored in Firestore (collection "images") and referenced as "fs:ID" ----
+const imgMem=new Map();
+async function resolveImg(v){
+  v=String(v||"");
+  if(!v.startsWith("fs:"))return v;
+  const id=v.slice(3);
+  if(!imgMem.has(id))imgMem.set(id,getDoc(doc(db,"images",id)).then(s=>s.exists()?s.data().data:"").catch(()=>""));
+  return imgMem.get(id);
+}
+const imgT=(v,extra="")=>{v=String(v||"");return v.startsWith("fs:")?`<img data-fs="${esc(v.slice(3))}" ${extra}>`:`<img src="${esc(v)}" ${extra}>`};
+function hydrateAdm(){document.querySelectorAll('img[data-fs]').forEach(img=>{if(img.dataset.busy)return;img.dataset.busy="1";resolveImg("fs:"+img.dataset.fs).then(u=>{if(u)img.src=u})})}
+new MutationObserver(()=>hydrateAdm()).observe(document.body,{childList:true,subtree:true});
+async function setPreview(imgEl,v){
+  if(!imgEl)return;
+  const u=await resolveImg(v);
+  if(u){imgEl.src=u;imgEl.hidden=false}else{imgEl.removeAttribute("src");imgEl.hidden=true}
+}
+function shrinkImage(file){
+  return new Promise((resolve,reject)=>{
+    const url=URL.createObjectURL(file),im=new Image();
+    im.onerror=()=>reject(new Error("This file is not a picture the browser can open."));
+    im.onload=()=>{
+      const keepPng=/png/i.test(file.type);
+      for(const max of [1400,1100,900,720,560,440]){
+        const r=Math.min(1,max/Math.max(im.width,im.height)),w=Math.max(1,Math.round(im.width*r)),h=Math.max(1,Math.round(im.height*r));
+        const c=document.createElement("canvas");c.width=w;c.height=h;
+        const g=c.getContext("2d");
+        if(!keepPng){g.fillStyle="#fff";g.fillRect(0,0,w,h)}
+        g.drawImage(im,0,0,w,h);
+        const out=keepPng?c.toDataURL("image/png"):c.toDataURL("image/jpeg",max>=900?.84:.78);
+        if(out.length<780000){URL.revokeObjectURL(url);return resolve(out)}
+        if(keepPng&&max<=720){const j=document.createElement("canvas");j.width=w;j.height=h;const jg=j.getContext("2d");jg.fillStyle="#fff";jg.fillRect(0,0,w,h);jg.drawImage(im,0,0,w,h);const o2=j.toDataURL("image/jpeg",.8);if(o2.length<780000){URL.revokeObjectURL(url);return resolve(o2)}}
+      }
+      reject(new Error("This picture is too large. Please choose a smaller one."));
+    };
+    im.src=url;
+  });
+}
+// Returns "fs:ID". `folder` is only used as a label in the gallery.
 async function uploadTo(folder,file){
-  const clean=file.name.replace(/[^a-zA-Z0-9._-]/g,"-");
-  const r=ref(storage,folder+"/"+Date.now()+"-"+clean);
-  await uploadBytes(r,file);
-  return await getDownloadURL(r);
+  const data=await shrinkImage(file);
+  const r=await addDoc(collection(db,"images"),{data,name:file.name,folder,at:Date.now()});
+  imgMem.set(r.id,Promise.resolve(data));
+  return "fs:"+r.id;
+}
+// Wires a file picker + hidden/text value + preview + remove button. Ids: fileId, valueId, previewId, removeId
+function bindImageUpload(fileId,valueId,previewId,removeId,folder){
+  const file=$(fileId),val=$(valueId),prev=$(previewId),rm=$(removeId);
+  if(!file||!val)return;
+  const show=()=>{const v=val.value.trim();setPreview(prev,v);if(rm)rm.hidden=!v};
+  file.onchange=async()=>{
+    const f=file.files[0];if(!f)return;
+    try{val.value=await uploadTo(folder,f);show();file.value="";loadGallery()}catch(e){alert(e.message||e)}
+  };
+  val.oninput=show;
+  if(rm)rm.onclick=()=>{val.value="";show()};
+  show();
 }
 
 $("homeForm").onsubmit=e=>{
   e.preventDefault();
   saveMain({topBarText:$('topBarInput').value,heroTitle:$('heroTitleInput').value,heroSubtitle:$('heroSubtitleInput').value},"Home saved.");
+};
+
+$("heroForm").onsubmit=e=>{
+  e.preventDefault();
+  saveMain({
+    heroEyebrow:$('heroEyebrowInput').value.trim(),
+    heroButtonText:$('heroButtonText').value.trim(),
+    heroButtonLink:$('heroButtonLink').value.trim()||"#guides",
+    heroButton2Text:$('heroButton2Text').value.trim(),
+    heroButton2Link:$('heroButton2Link').value.trim(),
+    heroAlign:$('heroAlign').value,
+    heroSize:$('heroSize').value,
+    heroOverlay:Number($('heroOverlay').value)||0,
+    heroBgImage:$('heroBgImage').value.trim()
+  },"Banner saved.");
 };
 
 $("homeLayoutForm").onsubmit=e=>{
@@ -125,25 +207,8 @@ $("saveTopBar").onclick=()=>{
   },"Top bar style saved.");
 };
 
-$('aboutImageFile').onchange=async()=>{
-  const f=$('aboutImageFile').files[0];
-  if(!f)return;
-  try{
-    const url=await uploadTo("images/about",f);
-    $('aboutImageInput').value=url;
-    $('aboutImagePreview').src=url;
-    $('aboutImagePreview').hidden=false;
-    $('aboutImageRemove').hidden=false;
-    $('aboutImageFile').value="";
-    loadGallery();
-  }catch(e){alert(e.message)}
-};
-$('aboutImageRemove').onclick=()=>{
-  $('aboutImageInput').value="";
-  $('aboutImagePreview').hidden=true;
-  $('aboutImagePreview').src="";
-  $('aboutImageRemove').hidden=true;
-};
+bindImageUpload('aboutImageFile','aboutImageInput','aboutImagePreview','aboutImageRemove','about');
+bindImageUpload('heroBgFile','heroBgImage','heroBgPreview','heroBgRemove','banner');
 
 $("aboutForm").onsubmit=e=>{
   e.preventDefault();
@@ -166,7 +231,6 @@ $("footerForm").onsubmit=e=>{
   },"Footer and legal pages saved.");
 };
 
-let selectedTheme=content.theme||"sage";
 document.querySelectorAll("[data-theme-choice]").forEach(b=>b.onclick=()=>{
   selectedTheme=b.dataset.themeChoice;
   document.querySelectorAll("[data-theme-choice]").forEach(x=>x.classList.remove("selected"));
@@ -175,6 +239,7 @@ document.querySelectorAll("[data-theme-choice]").forEach(b=>b.onclick=()=>{
 $("saveAppearance").onclick=()=>saveMain({
   theme:selectedTheme||content.theme||"sage",
   font:$('fontSelect').value,
+  headingFont:$('headingFont').value,
   productImageSize:$('productImageSize').value,
   productCardSize:$('productCardSize').value,
   productImageFit:$('productImageFit').value
@@ -212,7 +277,7 @@ function bindCategory(id){
 }
 
 function renderCategories(){
-  $('categoryList').innerHTML=[...categories].sort((a,b)=>(a.order??999)-(b.order??999)).map(c=>`<div class="list-item"><div class="thumb">${c.image?`<img src="${esc(c.image)}">`:esc(c.icon||"✦")}</div><div class="info"><h3>${esc(c.name||c.label)}</h3><p>${c.active===false?"Hidden":"Visible"}</p></div><button onclick="editCategory('${c.id}')">Edit</button><button class="danger" onclick="removeCategory('${c.id}')">Delete</button></div>`).join("");
+  $('categoryList').innerHTML=[...categories].sort((a,b)=>(a.order??999)-(b.order??999)).map(c=>`<div class="list-item"><div class="thumb">${c.image?imgT(c.image):esc(c.icon||"✦")}</div><div class="info"><h3>${esc(c.name||c.label)}</h3><p>${c.active===false?"Hidden":"Visible"}</p></div><button onclick="editCategory('${c.id}')">Edit</button><button class="danger" onclick="removeCategory('${c.id}')">Delete</button></div>`).join("");
 }
 window.editCategory=id=>{const c=categories.find(x=>x.id===id);$('categoryEditor').hidden=false;$('categoryEditor').innerHTML=categoryForm(c);bindCategory(id)};
 window.removeCategory=async id=>{if(confirm("Delete this category? Products assigned to it will remain; they can be reassigned later."))await deleteDoc(doc(db,"categories",id))};
@@ -236,8 +301,8 @@ function productForm(p={active:true}){
   <label>Image Position<select id="pimageposition"><option value="center" ${(!p.imagePosition||p.imagePosition==="center")?"selected":""}>Center</option><option value="top" ${p.imagePosition==="top"?"selected":""}>Top</option><option value="bottom" ${p.imagePosition==="bottom"?"selected":""}>Bottom</option><option value="left" ${p.imagePosition==="left"?"selected":""}>Left</option><option value="right" ${p.imagePosition==="right"?"selected":""}>Right</option></select></label>
   <label>Order (position on All Products page)<input id="porder" type="number" value="${Number(p.order)||0}"></label>
   </div>
-  <label>Product Image URL
-  <div class="image-field"><input id="pimage" placeholder="https://..." value="${esc(p.image||"")}"><img id="pimagePreview" class="image-preview" src="${esc(p.image||"")}" ${p.image?"":"hidden"}><button type="button" id="pimageRemove" ${p.image?"":"hidden"}>Remove Image URL</button></div>
+  <label>Product Image
+  <div class="image-field"><input type="file" id="pimageFile" accept="image/*"><p class="upl-note">Choose a picture from your computer — or paste a link below.</p><input id="pimage" placeholder="https://... (optional link)" value="${esc(p.image||"")}"><img id="pimagePreview" class="image-preview" hidden><button type="button" id="pimageRemove" hidden>Remove Image</button></div>
   <p class="hint">Paste any image URL (including an Amazon product image URL where technically accessible). It fits automatically inside the fixed, Amazon-style image area — no upload needed.</p>
   </label>
   <label><input id="pactive" type="checkbox" ${p.active!==false?"checked":""}> Show / Publish Product</label>
@@ -249,17 +314,7 @@ function productForm(p={active:true}){
 }
 
 function bindProduct(id){
-  $('pimage').oninput=()=>{
-    const url=$('pimage').value.trim();
-    if(url){$('pimagePreview').src=url;$('pimagePreview').hidden=false;$('pimageRemove').hidden=false}
-    else{$('pimagePreview').hidden=true;$('pimagePreview').src="";$('pimageRemove').hidden=true}
-  };
-  $('pimageRemove').onclick=()=>{
-    $('pimage').value="";
-    $('pimagePreview').hidden=true;
-    $('pimagePreview').src="";
-    $('pimageRemove').hidden=true;
-  };
+  bindImageUpload('pimageFile','pimage','pimagePreview','pimageRemove','products');
 
   $('saveProduct').onclick=async()=>{
     const d={
@@ -312,7 +367,7 @@ $('newProduct').onclick=()=>{
 };
 
 function renderProducts(){
-  $('productList').innerHTML=[...products].sort((a,b)=>(a.order??999)-(b.order??999)).map(p=>`<div class="list-item"><div class="thumb">${p.image?`<img src="${esc(p.image)}">`:"✦"}</div><div class="info"><h3>${esc(p.name)}</h3><p>${esc(p.category||"Uncategorized")} · ${p.active===false?"Hidden":"Visible"} · ${esc(p.price||"")}${p.featured?" · Featured":""}${p.topRated?" · Top-Rated":""}${curSection(p)==="top"?" · Homepage: Top":curSection(p)==="decor"?" · Homepage: Home Decor":""}</p></div><button onclick="editProduct('${p.id}')">Edit</button><button class="danger" onclick="removeProduct('${p.id}')">Delete</button></div>`).join("");
+  $('productList').innerHTML=[...products].sort((a,b)=>(a.order??999)-(b.order??999)).map(p=>`<div class="list-item"><div class="thumb">${p.image?imgT(p.image):"✦"}</div><div class="info"><h3>${esc(p.name)}</h3><p>${esc(p.category||"Uncategorized")} · ${p.active===false?"Hidden":"Visible"} · ${esc(p.price||"")}${p.featured?" · Featured":""}${p.topRated?" · Top-Rated":""}${curSection(p)==="top"?" · Homepage: Top":curSection(p)==="decor"?" · Homepage: Home Decor":""}</p></div><button onclick="editProduct('${p.id}')">Edit</button><button class="danger" onclick="removeProduct('${p.id}')">Delete</button></div>`).join("");
   renderHomeProducts();
 }
 
@@ -332,7 +387,7 @@ function renderHomeProducts(){
   });
   list.innerHTML=sorted.map(p=>{
     const sec=curSection(p);
-    return `<div class="list-item"><div class="thumb">${p.image?`<img src="${esc(p.image)}">`:"✦"}</div><div class="info"><h3>${esc(p.name)}</h3><p>${esc(p.category||"Uncategorized")}${p.active===false?" · Hidden (won't show even if selected)":""}</p></div>
+    return `<div class="list-item"><div class="thumb">${p.image?imgT(p.image):"✦"}</div><div class="info"><h3>${esc(p.name)}</h3><p>${esc(p.category||"Uncategorized")}${p.active===false?" · Hidden (won't show even if selected)":""}</p></div>
     <label style="margin:0;display:flex;align-items:center;gap:6px;font-weight:600">Section<select data-home-sec="${p.id}"><option value="" ${sec===""?"selected":""}>Not on homepage</option><option value="top" ${sec==="top"?"selected":""}>Top section</option><option value="decor" ${sec==="decor"?"selected":""}>Home Decor section</option></select></label>
     <label style="margin:0;display:flex;align-items:center;gap:6px">Position<input type="number" data-for="${p.id}" value="${Number(p.homeOrder)||""}" min="1" max="${HOME_LIMIT}" style="width:60px"></label></div>`;
   }).join("");
@@ -368,11 +423,11 @@ function articleForm(a={active:true}){
   <label>Article Content</label>
   <div id="acontentEditor"></div>
   <p class="hint">Select any text, then use the toolbar: change its <b>size</b>, make it <b>bold</b> / <i>italic</i>, or press <b>🔗 Link</b> to turn it into a blue affiliate link that opens another website. Use <b>🖼 Image</b> to place a picture inside the text, with a link underneath it. Click an image to resize, move or remove it.</p>
-  <label>Featured Image URL
-  <div class="image-field"><input id="aimage" placeholder="https://..." value="${esc(a.image||"")}"><img id="aimagePreview" class="image-preview" src="${esc(a.image||"")}" ${a.image?"":"hidden"}><button type="button" id="aimageRemove" ${a.image?"":"hidden"}>Remove Image URL</button></div>
-  <p class="hint">Paste an image URL — it is saved to the article and keeps showing after a page refresh.</p>
+  <label>Featured Image
+  <div class="image-field"><input type="file" id="aimageFile" accept="image/*"><p class="upl-note">Choose a picture from your computer — or paste a link below.</p><input id="aimage" placeholder="https://... (optional link)" value="${esc(a.image||"")}"><img id="aimagePreview" class="image-preview" hidden><button type="button" id="aimageRemove" hidden>Remove Image</button></div>
+  
   </label>
-  <label>Category<input id="acategory" value="${esc(a.category||"Buying Guide")}"></label>
+  <label>Story Category<select id="acategory">${(()=>{const names=storyCats.map(c=>c.name);if(a.category&&!names.includes(a.category))names.push(a.category);return (names.length?names:["General"]).map(n=>`<option ${n===a.category?"selected":""}>${esc(n)}</option>`).join("")})()}</select></label>
   <label>Order<input id="aorder" type="number" value="${Number(a.order)||0}"></label>
   <h4>Products in this article</h4>
   <div class="product-picker">${products.map(p=>`<label><input type="checkbox" data-article-product value="${p.id}" ${(a.productIds||a.products||[]).some(x=>(typeof x==="string"?x:x.id)===p.id)?"checked":""}> ${esc(p.name)}</label>`).join("")}</div>
@@ -387,17 +442,8 @@ function bindArticle(id){
   const existing=id?articles.find(x=>x.id===id):null;
   const startHtml=existing?.contentHtml||plainToHtml(existing?.content||"");
   articleEditor=createEditor($('acontentEditor'),startHtml,{uploadImage:async f=>{const u=await uploadTo("images/articles",f);loadGallery();return u}});
-  $('aimage').oninput=()=>{
-    const url=$('aimage').value.trim();
-    if(url){$('aimagePreview').src=url;$('aimagePreview').hidden=false;$('aimageRemove').hidden=false}
-    else{$('aimagePreview').hidden=true;$('aimagePreview').src="";$('aimageRemove').hidden=true}
-  };
-  $('aimageRemove').onclick=()=>{
-    $('aimage').value="";
-    $('aimagePreview').hidden=true;
-    $('aimagePreview').src="";
-    $('aimageRemove').hidden=true;
-  };
+  bindImageUpload('aimageFile','aimage','aimagePreview','aimageRemove','articles');
+
   $('saveArticle').onclick=async()=>{
     const d={
       title:$('atitle').value.trim(),
@@ -405,7 +451,7 @@ function bindArticle(id){
       contentHtml:articleEditor.getHTML(),
       content:$('acontentEditor').querySelector('.rte-area').innerText,
       image:$('aimage').value,
-      category:$('acategory').value.trim()||"Buying Guide",
+      category:$('acategory').value.trim()||"General",
       order:Number($('aorder').value)||0,
       productIds:[...document.querySelectorAll('[data-article-product]:checked')].map(x=>x.value),
       active:$('aactive').checked,
@@ -420,7 +466,7 @@ function bindArticle(id){
 }
 
 function renderArticles(){
-  $('articleList').innerHTML=[...articles].sort((a,b)=>(a.order??999)-(b.order??999)).map(a=>`<div class="list-item"><div class="thumb">${a.image?`<img src="${esc(a.image)}">`:"✦"}</div><div class="info"><h3>${esc(a.title)}</h3><p>${esc(a.category||"Buying Guide")} · ${a.active===false?"Hidden":"Published"}</p></div><button onclick="editArticle('${a.id}')">Edit</button><button class="danger" onclick="removeArticle('${a.id}')">Delete</button></div>`).join("");
+  $('articleList').innerHTML=[...articles].sort((a,b)=>(a.order??999)-(b.order??999)).map(a=>`<div class="list-item"><div class="thumb">${a.image?imgT(a.image):"✦"}</div><div class="info"><h3>${esc(a.title)}</h3><p>${esc(a.category||"Buying Guide")} · ${a.active===false?"Hidden":"Published"}</p></div><button onclick="editArticle('${a.id}')">Edit</button><button class="danger" onclick="removeArticle('${a.id}')">Delete</button></div>`).join("");
 }
 window.editArticle=id=>{const a=articles.find(x=>x.id===id);$('articleEditor').hidden=false;$('articleEditor').innerHTML=articleForm(a);bindArticle(id)};
 window.removeArticle=async id=>{if(confirm("Delete this article?"))await deleteDoc(doc(db,"articles",id))};
@@ -439,18 +485,15 @@ $('uploadImage').onclick=async()=>{
 
 async function loadGallery(){
   try{
-    const root=await listAll(ref(storage,"images"));
-    let refs=[...root.items];
-    const subfolders=await Promise.all(root.prefixes.map(p=>listAll(p)));
-    subfolders.forEach(s=>refs.push(...s.items));
-    const items=await Promise.all(refs.map(async i=>({path:i.fullPath,name:i.name,url:await getDownloadURL(i)})));
+    const snap=await getDocs(collection(db,"images"));
+    const items=snap.docs.map(d=>({id:d.id,name:d.data().name||"image",at:d.data().at||0})).sort((x,y)=>y.at-x.at);
     $('imageCount').textContent=items.length;
-    $('imageGallery').innerHTML=items.map(x=>`<div class="gallery-item"><img src="${esc(x.url)}" alt=""><small>${esc(x.name)}</small><button class="danger" onclick="removeImage('${encodeURIComponent(x.path)}')">Delete</button></div>`).join("");
+    $('imageGallery').innerHTML=items.map(x=>`<div class="gallery-item"><img data-fs="${esc(x.id)}" alt=""><small>${esc(x.name)}</small><button class="danger" onclick="removeImage('${esc(x.id)}')">Delete</button></div>`).join("");
   }catch(e){$('imageCount').textContent="0"}
 }
-window.removeImage=async path=>{
-  if(!confirm("Delete this uploaded image?"))return;
-  try{await deleteObject(ref(storage,decodeURIComponent(path)));loadGallery()}
+window.removeImage=async id=>{
+  if(!confirm("Delete this uploaded image? Pages that use it will lose the picture."))return;
+  try{await deleteDoc(doc(db,"images",id));imgMem.delete(id);loadGallery()}
   catch(e){alert(e.message)}
 };
 
@@ -465,4 +508,82 @@ $('passwordForm').onsubmit=async e=>{
     $('passwordMsg').textContent="Password updated successfully.";
     $('passwordForm').reset();
   }catch(err){$('passwordMsg').textContent=err.message}
+};
+
+// ---------- Story (article) categories ----------
+function storyCatForm(c={active:true}){
+  return `<h3>${c.id?"Edit":"Add"} Story Category</h3>
+  <label>Name<input id="scname" value="${esc(c.name||"")}" placeholder="e.g. Net Worth"></label>
+  <label>Icon / Emoji<input id="scicon" value="${esc(c.icon||"✦")}"></label>
+  <label>Short description (shown under the name)<input id="scdesc" value="${esc(c.description||"")}"></label>
+  <label>Order (1 shows first)<input id="scorder" type="number" value="${Number(c.order)||0}"></label>
+  <label><input id="scactive" type="checkbox" ${c.active!==false?"checked":""}> Show on website</label>
+  <button type="button" id="saveStoryCat">Save Story Category</button>`;
+}
+$("newStoryCat").onclick=()=>{$("storyCatEditor").hidden=false;$("storyCatEditor").innerHTML=storyCatForm();bindStoryCat()};
+function bindStoryCat(id){
+  $("saveStoryCat").onclick=async()=>{
+    const d={name:$("scname").value.trim(),icon:$("scicon").value.trim()||"✦",description:$("scdesc").value.trim(),order:Number($("scorder").value)||0,active:$("scactive").checked};
+    if(!d.name)return alert("Category name is required.");
+    try{
+      if(id){
+        const old=storyCats.find(x=>x.id===id);
+        await updateDoc(doc(db,"articleCategories",id),d);
+        if(old&&old.name!==d.name){ // keep existing articles attached to the renamed category
+          for(const ar of articles.filter(x=>x.category===old.name))await updateDoc(doc(db,"articles",ar.id),{category:d.name});
+        }
+      }else await addDoc(collection(db,"articleCategories"),d);
+      $("storyCatEditor").hidden=true;
+    }catch(err){alert(err.code==="permission-denied"?"Permission denied. Publish the new firestore.rules from the zip, then try again.":err.message)}
+  };
+}
+function renderStoryCats(){
+  $("storyCatList").innerHTML=[...storyCats].sort((x,y)=>(x.order??999)-(y.order??999)).map(c=>`<div class="list-item"><div class="thumb">${esc(c.icon||"✦")}</div><div class="info"><h3>${esc(c.name)}</h3><p>${esc(c.description||"")} · ${articles.filter(x=>x.category===c.name).length} articles${c.active===false?" · Hidden":""}</p></div><button onclick="editStoryCat('${c.id}')">Edit</button><button class="danger" onclick="removeStoryCat('${c.id}')">Delete</button></div>`).join("")||'<p class="hint">No story categories yet. Add one, or use Starter Content.</p>';
+}
+window.editStoryCat=id=>{const c=storyCats.find(x=>x.id===id);$("storyCatEditor").hidden=false;$("storyCatEditor").innerHTML=storyCatForm(c);bindStoryCat(id)};
+window.removeStoryCat=async id=>{if(confirm("Delete this story category? Articles in it stay, but you should move them to another category."))await deleteDoc(doc(db,"articleCategories",id))};
+
+// ---------- Starter content import ----------
+$("runImport").onclick=async()=>{
+  const msg=$("importMsg");
+  msg.textContent="Loading starter content…";
+  try{
+    const r=await fetch("starter-content.json?v="+Date.now());
+    if(!r.ok)throw new Error("starter-content.json was not found on the website. Upload it to GitHub next to index.html.");
+    const S=await r.json();
+    const ops=[];
+    if($("impCats").checked){
+      (S.storyCategories||[]).forEach(c=>{const {id,...d}=c;ops.push(["articleCategories",id,d,false])});
+      (S.productCategories||[]).forEach(c=>{const {id,...d}=c;ops.push(["categories",id,d,false])});
+    }
+    if($("impArticles").checked)(S.articles||[]).forEach(c=>{const {id,...d}=c;ops.push(["articles",id,d,false])});
+    if($("impSite").checked&&S.site)ops.push(["siteContent","main",S.site,true]);
+    let n=0;
+    for(let i=0;i<ops.length;i+=20){
+      const b=writeBatch(db);
+      ops.slice(i,i+20).forEach(([col,id,d,merge])=>{b.set(doc(db,col,id),d,{merge})});
+      await b.commit();n+=Math.min(20,ops.length-i);
+      msg.textContent=`Imported ${n} of ${ops.length}…`;
+    }
+    msg.textContent=`Done. ${ops.length} items imported. Open the Articles, Story Categories and Product Categories tabs to see them.`;
+  }catch(e){
+    msg.textContent="Import failed: "+(e.code==="permission-denied"?"permission denied. Publish the new firestore.rules from the zip first.":(e.message||e));
+  }
+};
+
+// ---------- Remove old (non-starter) content ----------
+$("runCleanup").onclick=async()=>{
+  const msg=$("cleanMsg");
+  const oldArts=$("delOldArticles").checked?articles.filter(x=>!x.id.startsWith("seed-")):[];
+  const oldProds=$("delOldProducts").checked?products:[];
+  const oldCats=$("delOldCats").checked?categories.filter(x=>!x.id.startsWith("pcat-")):[];
+  const total=oldArts.length+oldProds.length+oldCats.length;
+  if(!total){msg.textContent="Nothing selected, or nothing to delete.";return}
+  if(!confirm(`Delete ${oldArts.length} articles, ${oldProds.length} products and ${oldCats.length} product categories? This cannot be undone.`))return;
+  try{
+    for(const x of oldArts)await deleteDoc(doc(db,"articles",x.id));
+    for(const x of oldProds)await deleteDoc(doc(db,"products",x.id));
+    for(const x of oldCats)await deleteDoc(doc(db,"categories",x.id));
+    msg.textContent=`Deleted ${total} old items.`;
+  }catch(e){msg.textContent="Failed: "+(e.code==="permission-denied"?"permission denied.":(e.message||e))}
 };

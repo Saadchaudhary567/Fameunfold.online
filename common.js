@@ -1,5 +1,5 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
-import {initializeFirestore,persistentLocalCache,persistentSingleTabManager,doc,onSnapshot,collection} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import {initializeFirestore,persistentLocalCache,persistentSingleTabManager,doc,onSnapshot,collection,getDoc} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import {firebaseConfig} from "./firebase-config.js";
 
 export const app=initializeApp(firebaseConfig);
@@ -7,9 +7,48 @@ export const app=initializeApp(firebaseConfig);
 // browser's IndexedDB. On repeat visits the site can render instantly from cache
 // while Firestore quietly syncs any changes in the background.
 export const db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentSingleTabManager()})});
-export {doc,onSnapshot,collection};
+export {doc,onSnapshot,collection,getDoc};
 
-export const defaults={heroTitle:"Inside the lives\nbehind the fame.",heroSubtitle:"Celebrity homes, lifestyle stories, and the pieces you can shop to get the look.",aboutTitle:"About Fameunfold",aboutText:"Fameunfold is an editorial site about celebrity homes and lifestyle, with picks you can shop to get the look.",contactEmail:"hello@fameunfold.com",footerText:"Celebrity homes, lifestyle stories and shoppable picks.",topBarText:"Fameunfold — Celebrity Homes and Lifestyle",theme:"sage",font:"modern",social:{},legal:{privacy:"Fameunfold respects your privacy. This page should describe the data, cookies, analytics, advertising and third-party services actually used on this website.",terms:"Fameunfold content is provided for general informational purposes. Product prices, availability and specifications can change, so verify details with the retailer before purchasing.",affiliate:"Fameunfold may earn a commission from qualifying purchases made through affiliate links. Affiliate relationships do not increase the price you pay.",disclaimer:"Product information and opinions are provided for general informational purposes. Always research a product and confirm current information before buying.",cookies:"If Fameunfold uses cookies or similar technologies, this page should explain what they do, why they are used and how visitors can manage them."}};
+export const defaults={heroTitle:"Inside the lives\nbehind the fame.",heroSubtitle:"Celebrity homes, lifestyle stories, and the pieces you can shop to get the look.",aboutTitle:"About Fameunfold",aboutText:"Fameunfold is an editorial site about celebrity homes and lifestyle, with picks you can shop to get the look.",contactEmail:"hello@fameunfold.com",footerText:"Celebrity homes, lifestyle stories and shoppable picks.",topBarText:"Fameunfold — Celebrity Homes and Lifestyle",theme:"sage",font:"modern",headingFont:"",heroEyebrow:"Celebrity homes · net worth · success stories",heroButtonText:"Read the latest stories",heroButtonLink:"#guides",heroButton2Text:"",heroButton2Link:"",heroAlign:"left",heroSize:"large",heroBgImage:"",heroOverlay:50,social:{},legal:{privacy:"Fameunfold respects your privacy. This page should describe the data, cookies, analytics, advertising and third-party services actually used on this website.",terms:"Fameunfold content is provided for general informational purposes. Product prices, availability and specifications can change, so verify details with the retailer before purchasing.",affiliate:"Fameunfold may earn a commission from qualifying purchases made through affiliate links. Affiliate relationships do not increase the price you pay.",disclaimer:"Product information and opinions are provided for general informational purposes. Always research a product and confirm current information before buying.",cookies:"If Fameunfold uses cookies or similar technologies, this page should explain what they do, why they are used and how visitors can manage them."}};
+
+
+// ---- Images uploaded from the computer are stored in Firestore (collection "images") and referenced as "fs:ID". ----
+const imgCache=new Map();
+export function resolveImage(v){
+  v=String(v||"");
+  if(!v.startsWith("fs:"))return Promise.resolve(v);
+  const id=v.slice(3);
+  if(!imgCache.has(id))imgCache.set(id,getDoc(doc(db,"images",id)).then(s=>s.exists()?s.data().data:"").catch(()=>""));
+  return imgCache.get(id);
+}
+export function imgTag(v,alt="",attrs=""){
+  v=String(v||"");
+  if(!v)return "";
+  if(v.startsWith("fs:"))return `<img data-fs="${esc(v.slice(3))}" alt="${esc(alt)}" ${attrs}>`;
+  return `<img src="${esc(v)}" alt="${esc(alt)}" ${attrs}>`;
+}
+export function hydrateImages(root=document){
+  root.querySelectorAll('img[data-fs],img[src^="fs:"]').forEach(img=>{
+    const id=img.dataset.fs||img.getAttribute("src").slice(3);
+    if(img.dataset.done===id)return;
+    img.dataset.done=id;
+    resolveImage("fs:"+id).then(u=>{if(u){img.removeAttribute("data-fs");img.src=u;img.style.display=""}});
+  });
+}
+if(typeof MutationObserver!=="undefined"){
+  let t;const mo=new MutationObserver(()=>{clearTimeout(t);t=setTimeout(()=>hydrateImages(),30)});
+  const go=()=>{mo.observe(document.body,{childList:true,subtree:true});hydrateImages()};
+  document.body?go():document.addEventListener("DOMContentLoaded",go);
+}
+// First-letter placeholder when an article has no image yet.
+export function placeholderArt(title,cat){
+  const hues=[215,350,28,160,280,190];let h=0;for(const ch of String(title||"F"))h=(h*31+ch.charCodeAt(0))%360;
+  const a=hues[h%hues.length];
+  const initials=String(title||"F").replace(/[^A-Za-z ]/g,"").split(" ").filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase()||"F";
+  return `<div class="ph" style="background:linear-gradient(135deg,hsl(${a} 45% 38%),hsl(${(a+40)%360} 50% 28%))">${esc(initials)}</div>`;
+}
+
+export const HEADING_FONTS={"":"","playfair":"'Playfair Display',Georgia,serif","newsreader":"'Newsreader',Georgia,serif","archivo":"'Archivo','Arial Narrow',Arial,sans-serif","poppins":"'Poppins',Arial,sans-serif","montserrat":"'Montserrat',Arial,sans-serif","inter":"'Inter',Arial,sans-serif","georgia":"Georgia,serif","dmsans":"'DM Sans',Arial,sans-serif"};
 
 export const $=id=>document.getElementById(id);
 export const esc=s=>String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#039;"}[m]));
@@ -36,6 +75,25 @@ function applyTopBar(d){
   setVar(bar,"--topbar-play",d.topBarAnimation===false?"paused":"");
 }
 
+
+function applyHero(d){
+  const hero=document.querySelector(".hero");
+  if(!hero)return;
+  hero.classList.toggle("align-center",d.heroAlign==="center");
+  hero.classList.remove("size-small","size-medium");
+  if(d.heroSize==="small"||d.heroSize==="medium")hero.classList.add("size-"+d.heroSize);
+  const eb=$("heroEyebrow");
+  if(eb){eb.textContent=d.heroEyebrow||"";eb.hidden=!d.heroEyebrow}
+  const b1=$("heroButton");
+  if(b1){b1.textContent=d.heroButtonText||"";b1.hidden=!d.heroButtonText;b1.href=d.heroButtonLink||"#guides"}
+  const b2=$("heroButton2");
+  if(b2){b2.textContent=d.heroButton2Text||"";b2.hidden=!d.heroButton2Text;b2.href=d.heroButton2Link||"#"}
+  if(d.heroBgImage){
+    resolveImage(d.heroBgImage).then(u=>{if(!u)return;hero.style.backgroundImage=`url("${u}")`;hero.classList.add("has-image")});
+    hero.style.setProperty("--hero-overlay",`rgba(0,0,0,${Math.max(0,Math.min(90,Number(d.heroOverlay)||50))/100})`);
+  }else{hero.style.backgroundImage="";hero.classList.remove("has-image")}
+}
+
 // Applies siteContent (theme, topbar, footer, legal, social) to whatever of these elements exist on the current page.
 // Safe to call on any page — every lookup is optional so pages without a given element are unaffected.
 export function applyChrome(s){
@@ -43,6 +101,9 @@ export function applyChrome(s){
   document.body.dataset.theme=d.theme||"sage";
   document.body.dataset.font=d.font||"modern";
   applyTopBar(d);
+  const hf=HEADING_FONTS[d.headingFont||""];
+  if(hf)document.body.style.setProperty("--heading",hf);else document.body.style.removeProperty("--heading");
+  applyHero(d);
   if($("topBarText"))$("topBarText").textContent=d.topBarText||defaults.topBarText;
   if($("topBarTextClone"))$("topBarTextClone").textContent=d.topBarText||defaults.topBarText;
   if($("heroTitle"))$("heroTitle").innerHTML=esc(d.heroTitle).replace(/\n/g,"<br>");
@@ -57,7 +118,7 @@ export function applyChrome(s){
   }
   const ai=$("aboutImage");
   if(ai){
-    if(d.aboutImage){ai.src=d.aboutImage;ai.hidden=false;ai.style.objectFit=d.aboutImageFit||"cover";ai.style.width=d.aboutImageSize||"100%"}else ai.hidden=true;
+    if(d.aboutImage){ai.hidden=false;ai.style.objectFit=d.aboutImageFit||"cover";ai.style.width=d.aboutImageSize||"100%";resolveImage(d.aboutImage).then(u=>{ai.src=u})}else ai.hidden=true;
   }
   const social=d.social||{};
   const socialHtml=Object.entries(social).filter(([_,u])=>u).map(([n,u])=>`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer nofollow" aria-label="${esc(n)}">${SOCIAL_ICONS[n]||esc(n)}</a>`).join("");
@@ -91,6 +152,7 @@ export function initChromeInteractions(){
 
 export function productImage(p){
   if(!p.image)return `<div class="product-placeholder">${esc(p.category||"Featured")}</div>`;
+  if(String(p.image).startsWith("fs:"))return imgTag(p.image,p.name);
   return `<img src="${esc(p.image)}" alt="${esc(p.name)}" loading="lazy" onerror="this.closest('.product-image,.review-image,.article-product-image')?.classList.add('img-broken');this.style.display='none'">`;
 }
 

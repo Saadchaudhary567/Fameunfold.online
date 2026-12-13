@@ -1,4 +1,4 @@
-import {db,doc,onSnapshot,collection,$,esc,applyChrome,initChromeInteractions,productImage} from "./common.js";
+import {db,doc,onSnapshot,collection,$,esc,applyChrome,initChromeInteractions,productImage,imgTag,placeholderArt} from "./common.js";
 import {sanitizeHtml} from "./richtext.js";
 const id=new URLSearchParams(location.search).get("id")||"";
 let products=[],allArticles=[],currentArticle=null;
@@ -86,7 +86,7 @@ function renderRelated(a){
   const related=allArticles.filter(x=>x.id!==a.id&&x.active!==false&&x.published!==false&&x.category===a.category).slice(0,3);
   if(!related.length){$("relatedWrap").hidden=true;return}
   $("relatedWrap").hidden=false;
-  $("relatedGrid").innerHTML=related.map(r=>`<article class="guide-card"><a class="guide-image" href="article.html?id=${encodeURIComponent(r.id)}">${r.image?`<img src="${esc(r.image)}" alt="${esc(r.title)}" loading="lazy">`:`<span>✦</span>`}</a><div class="guide-body"><p class="eyebrow">${esc(r.category||"BUYING GUIDE")}</p><h3>${esc(r.title)}</h3><a class="read-button" href="article.html?id=${encodeURIComponent(r.id)}">Read Article →</a></div></article>`).join("");
+  $("relatedGrid").innerHTML=related.map(r=>`<article class="guide-card"><a class="guide-image" href="article.html?id=${encodeURIComponent(r.id)}">${r.image?imgTag(r.image,r.title,'loading="lazy"'):placeholderArt(r.title,r.category)}</a><div class="guide-body"><p class="eyebrow">${esc(r.category||"BUYING GUIDE")}</p><h3>${esc(r.title)}</h3><a class="read-button" href="article.html?id=${encodeURIComponent(r.id)}">Read story →</a></div></article>`).join("");
 }
 
 function renderArticle(a){
@@ -97,12 +97,12 @@ function renderArticle(a){
   $("articleRoot").hidden=false;$("notFound").hidden=true;
   document.title=(a.title||"Article")+" | Fameunfold";
   $("pageTitle").textContent=document.title;
-  $("articleCategory").textContent=(a.category||"BUYING GUIDE").toUpperCase();
+  $("articleCategory").innerHTML=`<a class="article-cat-link" href="articles.html?cat=${encodeURIComponent(a.category||"")}">${esc((a.category||"Story").toUpperCase())}</a>`;
   $("articleTitle").textContent=a.title||"";
   $("articleMeta").textContent=a.excerpt?"":"";
   $("articleExcerpt").innerHTML=a.excerpt?`<p style="font-size:1.15rem;color:var(--muted);margin:0 0 20px">${esc(a.excerpt)}</p>`:"";
   const img=$("articleImage");
-  if(a.image){img.src=a.image;img.alt=a.title||"";img.hidden=false}else img.hidden=true;
+  if(a.image){img.alt=a.title||"";img.hidden=false;if(String(a.image).startsWith("fs:"))img.dataset.fs=a.image.slice(3);else{img.removeAttribute("data-fs");img.src=a.image}}else img.hidden=true;
   // New articles are saved as formatted HTML (sanitized); older articles are plain text.
   $("articleContent").innerHTML=a.contentHtml?sanitizeHtml(a.contentHtml):esc(a.content||"").replace(/\n/g,"<br>");
   renderRecommended(a);
