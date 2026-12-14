@@ -14,7 +14,7 @@ const HOME_LIMIT=12; // max products per homepage section
 // Which homepage section a product belongs to: "top", "decor" or "" (none). Older products that only had showOnHome=true count as "top".
 const curSection=p=>p.homeSection||(p.showOnHome===true?"top":"");
 let articleEditor=null;
-let selectedTheme='sage';
+let selectedTheme='editorial';
 
 function showTab(n){document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));$("tab-"+n).classList.add("active")}
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
@@ -90,7 +90,7 @@ function fillAll(){
   $('heroOverlay').value=c.heroOverlay??50;
   $('heroBgImage').value=c.heroBgImage||"";
   $('heroBgImage').dispatchEvent(new Event('input'));
-  selectedTheme=c.theme||"sage";
+  selectedTheme=c.theme||"editorial";
   document.querySelectorAll("[data-theme-choice]").forEach(x=>x.classList.toggle("selected",x.dataset.themeChoice===selectedTheme));
   $('productImageSize').value=c.productImageSize||"medium";
   $('productCardSize').value=c.productCardSize||"medium";
@@ -530,6 +530,13 @@ $("runImport").onclick=async()=>{
     }
     if($("impArticles").checked)(S.articles||[]).forEach(c=>{const {id,...d}=c;ops.push(["articles",id,d,false])});
     if($("impSite").checked&&S.site)ops.push(["siteContent","main",S.site,true]);
+    if($("impClean").checked){
+      const oldArts=articles.filter(x=>!x.id.startsWith("seed-"));
+      if(oldArts.length){
+        if(!confirm(`Delete ${oldArts.length} old articles (they are not starter articles)? This cannot be undone.`)){msg.textContent="Cancelled.";return}
+        for(const x of oldArts)await deleteDoc(doc(db,"articles",x.id));
+      }
+    }
     let n=0;
     for(let i=0;i<ops.length;i+=20){
       const b=writeBatch(db);
